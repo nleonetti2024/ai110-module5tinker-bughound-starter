@@ -1,8 +1,5 @@
 # BugHound Mini Model Card (Reflection)
 
-> Sections marked **[TODO: you]** need your own observations from Gemini mode,
-> which I could not run (no API key / no network in my environment).
-
 ---
 
 ## 1) What is this system?
@@ -69,21 +66,55 @@ Fixes proposed: `print(` → `logging.info(` (adds `import logging`), and bare `
 ## 5) Observed failure modes
 
 1. **Unsafe confidence (fixed).** `print_spam.py`: the heuristic fix swaps every `print` for `logging.info`. Output vanishes by default, yet the report said low risk (95) and auto-fix. Now deferred to a human.
-2. **Placeholder fix for bare except.** `flaky_try_except.py` / `mixed_issues.py`: the fix produces `except Exception as e:` with a `# [BugHound] log or handle the error` comment but still silently returns `None`/`0`. The error is still swallowed, and `e` is unused, so the real problem is not fixed. The risk scorer correctly refuses to auto-apply.
-3. **Weird-input false alarm.** An empty file is reported as "high risk, no fix produced", though there is nothing to fix. The comments-only file is "low risk, auto-fix" with no changes. Both are harmless but misleading.
-4. **Detection gaps.** `"print(" in code` also matches `blueprint(` and strings; `TODO` matches anywhere. The Gemini-mode format failures below were not tested.
+2. **Placeholder fix for bare except.** `flaky_try_except.py` / `mixed_issues.py`: the fix produces `except     Exception as e:` with a `# [BugHound] log or handle the error` comment but still silently returns `None`/`0`. The error is still swallowed, and `e` is unused, so the real problem is not fixed. The risk scorer correctly refuses to auto-apply.
+3. **Real API errors were hidden.** In the starter code, GeminiClient returned
+   an empty string on any error, so a 404 for a retired model name appeared in
+   the trace as "LLM output was not parseable JSON". I changed GeminiClient to
+   re-raise with the model name, and the trace now shows e.g. "404 NOT_FOUND ...
+   gemini-2.5-flash is no longer available to new users". The app also kept
+   showing normal-looking results from the heuristics, so a fallback could be
+   mistaken for a Gemini answer.
+4. **Heuristic fallback silently does nothing for Gemini's issue labels.**
+   `_heuristic_fix` compares `type` to "Reliability" / "Code Quality" with exact
+   case. Gemini returned "reliability" / "maintainability", so after a 503 on the
+   fixer the fallback returned the original code unchanged, while the UI still
+   called it a "Proposed fix" and the report still showed HIGH risk.
 
 ---
 
 ## 6) Heuristic vs Gemini comparison
 
-**[TODO: you]** Run `mixed_issues.py` and `print_spam.py` in Gemini mode and note:
-- What Gemini detected that heuristics did not (heuristics only know three patterns).
-- Whether any output failed JSON parsing and triggered the fallback (check the Agent Trace).
-- How Gemini's fix differed (more or fewer lines changed than the regex rewrite).
-- Whether the risk score matched your intuition.
+I ran `mixed_issues.py` in both modes (Gemini model: gemini-3.8-flash).
 
-Heuristics were deterministic and consistent for the three patterns they cover, in all offline runs above.
+**What Gemini detected that heuristics did not.** Heuristics found 3 issues
+(print statements, bare `except:`, TODO). Gemini found 4: the TODO, the print
+statement, the bare `except:` (noting that it also catches KeyboardInterrupt and
+SystemExit), and a fourth "correctness" issue: catching all exceptions and
+returning 0 hides unexpected errors such as TypeError instead of handling a
+specific one like ZeroDivisionError. The heuristics have no rule that can notice
+a swallowed error or a misleading return value; they only match three fixed
+patterns.
+
+**What heuristics caught consistently.** All three patterns, every time, with
+no API dependence, and identical output on repeated runs.
+
+**Differences in labelling.** Gemini rated the TODO Low (heuristics: Medium) and
+labelled print statements "maintainability" rather than "Code Quality". Its type
+labels were lowercase and free-form ("reliability", "correctness"), while the
+heuristics use fixed capitalized labels.
+
+**How the proposed fixes differed.** The Gemini fixer call failed with a
+temporary 503 UNAVAILABLE, so the agent fell back to the heuristic fixer, which
+returned the code unchanged (see section 5). I therefore have no Gemini-written
+fix to compare against the regex rewrite (print -> logging.info, bare except ->
+`except Exception as e:` placeholder). [TODO: retry once and add the comparison if
+the model responds.]
+
+**Did the risk scorer agree with my intuition?** Mostly. It scored mixed_issues
+HIGH (30) in Gemini mode and HIGH (20) in heuristic mode, with no auto-fix, which
+matches how I'd treat a file that swallows errors. But the score came entirely
+from issue severities; with the unchanged fix it was penalizing code that had not
+actually been modified.
 
 ---
 
