@@ -47,3 +47,20 @@ def test_mock_client_forces_llm_fallback_to_heuristics_for_analysis():
     assert any(issue.get("type") == "Code Quality" for issue in result["issues"])
     # Ensure we logged the fallback path
     assert any("Falling back to heuristics" in entry.get("message", "") for entry in result["logs"])
+
+
+class ScriptedClient:
+    """Offline client returning canned analyzer JSON, then a canned fix."""
+
+    def complete(self, system_prompt: str, user_prompt: str) -> str:
+        if "Return ONLY valid JSON" in system_prompt:
+            return '[{"type": "Code Quality", "severity": "Low", "msg": "print"}]'
+        return "import logging\n\ndef f():\n    logging.info('hi')\n    return True\n"
+
+
+def test_print_to_logging_fix_is_deferred_to_human_in_both_modes():
+    code = "def f():\n    print('hi')\n    return True\n"
+    for client in (None, ScriptedClient()):
+        result = BugHoundAgent(client=client).run(code)
+        assert result["risk"]["should_autofix"] is False
+        assert any("Human review recommended" in e["message"] for e in result["logs"])

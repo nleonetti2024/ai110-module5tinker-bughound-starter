@@ -46,3 +46,22 @@ def test_missing_return_is_penalized():
     )
     assert risk["score"] < 100
     assert any("Return" in r or "return" in r for r in risk["reasons"])
+
+
+def test_print_replaced_by_logging_requires_human_review():
+    original = "def greet():\n    print('hi')\n    return True\n"
+    fixed = "import logging\n\ndef greet():\n    logging.info('hi')\n    return True\n"
+    risk = assess_risk(
+        original_code=original,
+        fixed_code=fixed,
+        issues=[{"type": "Code Quality", "severity": "Low", "msg": "print"}],
+    )
+    # Score alone would read "low" (85), but behavior may change, so no auto-fix.
+    assert risk["should_autofix"] is False
+    assert any("print()" in r for r in risk["reasons"])
+
+
+def test_unchanged_prints_still_allow_autofix():
+    code = "def greet():\n    print('hi')\n    return True\n"
+    risk = assess_risk(original_code=code, fixed_code=code, issues=[])
+    assert risk["should_autofix"] is True

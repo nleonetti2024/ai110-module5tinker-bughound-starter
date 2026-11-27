@@ -62,6 +62,18 @@ def assess_risk(
         score -= 5
         reasons.append("Bare except was modified, verify correctness.")
 
+    # Guardrail: print() -> logging changes observable behavior. logging.info()
+    # is hidden under Python's default WARNING level, so output can vanish.
+    # Score alone can still read "low", so this forces human review explicitly.
+    requires_review = False
+    if original_code.count("print(") > fixed_code.count("print("):
+        score -= 10
+        requires_review = True
+        reasons.append(
+            "print() output was changed (e.g. to logging); visible output may "
+            "change, so human review is required."
+        )
+
     # ----------------------------
     # Clamp score
     # ----------------------------
@@ -80,7 +92,7 @@ def assess_risk(
     # ----------------------------
     # Auto-fix policy
     # ----------------------------
-    should_autofix = level == "low"
+    should_autofix = level == "low" and not requires_review
 
     if not reasons:
         reasons.append("No significant risks detected.")
