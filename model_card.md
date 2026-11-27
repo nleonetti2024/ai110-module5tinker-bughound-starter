@@ -107,8 +107,7 @@ heuristics use fixed capitalized labels.
 temporary 503 UNAVAILABLE, so the agent fell back to the heuristic fixer, which
 returned the code unchanged (see section 5). I therefore have no Gemini-written
 fix to compare against the regex rewrite (print -> logging.info, bare except ->
-`except Exception as e:` placeholder). [TODO: retry once and add the comparison if
-the model responds.]
+`except Exception as e:` placeholder).
 
 **Did the risk scorer agree with my intuition?** Mostly. It scored mixed_issues
 HIGH (30) in Gemini mode and HIGH (20) in heuristic mode, with no auto-fix, which
