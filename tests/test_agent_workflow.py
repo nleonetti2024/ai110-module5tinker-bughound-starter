@@ -64,3 +64,23 @@ def test_print_to_logging_fix_is_deferred_to_human_in_both_modes():
         result = BugHoundAgent(client=client).run(code)
         assert result["risk"]["should_autofix"] is False
         assert any("Human review recommended" in e["message"] for e in result["logs"])
+
+
+class FailingClient:
+    """Simulates an API failure such as a wrong model name (404)."""
+
+    def complete(self, system_prompt: str, user_prompt: str) -> str:
+        raise RuntimeError("Gemini call failed (model=bad-model): 404 NOT_FOUND")
+
+
+def test_api_error_is_logged_with_cause_and_agent_falls_back_safely():
+    code = "def f():\n    print('hi')\n    return True\n"
+    result = BugHoundAgent(client=FailingClient()).run(code)
+
+    messages = [e["message"] for e in result["logs"]]
+    # The real cause must be visible in the trace, not hidden as "not parseable JSON".
+    assert any("404 NOT_FOUND" in m for m in messages)
+    assert not any("not parseable JSON" in m for m in messages)
+    # Heuristics still ran, and the guardrail still defers to a human.
+    assert any(i.get("type") == "Code Quality" for i in result["issues"])
+    assert result["risk"]["should_autofix"] is False

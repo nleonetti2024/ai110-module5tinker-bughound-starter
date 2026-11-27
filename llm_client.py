@@ -43,20 +43,22 @@ class GeminiClient:
         """
         Sends a single request to Gemini.
 
-        If an error occurs, it returns an empty string, triggering the agent's
-        heuristic fallback logic.
+        API errors (bad model name, rate limit, bad key) are re-raised with the
+        model name attached, so the agent can log the real cause in its trace
+        before falling back to heuristics. A blocked/empty response still
+        returns "" and is handled by the agent's empty-output checks.
         """
+        from google.genai import types
+
+        merged_prompt = f"{system_prompt}\n\n{user_prompt}".strip()
         try:
-            merged_prompt = f"{system_prompt}\n\n{user_prompt}".strip()
             response = self.client.models.generate_content(
                 model=self.model_name,
                 contents=merged_prompt,
+                config=types.GenerateContentConfig(temperature=self.temperature),
             )
+        except Exception as e:
+            raise RuntimeError(f"Gemini call failed (model={self.model_name}): {e}") from e
 
-            # Defensive: response.text can be None or raise an error if blocked by filters.
-            return response.text or ""
-
-        except Exception:
-            # Returning empty string allows the agent to detect the failure
-            # and switch to offline rules.
-            return ""
+        # Defensive: response.text can be None if the response was blocked.
+        return response.text or ""
